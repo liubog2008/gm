@@ -15,7 +15,7 @@ gm feat prune
 Required behavior:
 
 1. `feat add` creates a worktree and local branch with the same name.
-2. `feat add` defaults to `main` as the base and accepts `main` or `upstream/main`.
+2. `feat add` defaults to `main` as the base and accepts any base ref that resolves to a commit.
 3. Feature worktrees use a `.gm` YAML file to record sync state.
 4. `feat sync` pushes the current feature branch to a remote and records that remote.
 5. `feat prune` fetches remote state, then removes synced feature worktrees whose recorded remote branches have already been deleted.
@@ -44,6 +44,7 @@ Examples:
 
 ```bash
 gm feat add feat-login
+gm feat add feat-login origin/main
 gm feat add feat-login upstream/main
 gm feat sync
 gm feat sync upstream
@@ -131,7 +132,7 @@ Argument validation:
   - not `.bare`
   - must not start with `.`
 - `<base>` defaults to `main`.
-- `<base>` must be exactly `main` or `upstream/main`.
+- `<base>` can be any ref that resolves to a commit, such as `main`, `origin/main`, or `upstream/main`.
 
 Shell switching:
 
@@ -153,7 +154,7 @@ Given:
 - bare repo: `${repo root}/.bare`
 - feature name: `feat-login`
 - target path: `${repo root}/feat-login`
-- base: `main` or `upstream/main`
+- base: `main`, `origin/main`, `upstream/main`, or another commit-like ref
 
 Preconditions:
 
@@ -163,8 +164,9 @@ Preconditions:
 
 Base resolution:
 
-- `main` resolves to local branch `refs/heads/main`.
-- `upstream/main` resolves to remote-tracking ref `refs/remotes/upstream/main`.
+- `main` resolves to the local branch or other Git-visible commit-like ref named `main`.
+- `origin/main` and `upstream/main` resolve to remote-tracking refs.
+- Tags and full refs are accepted when Git can peel them to a commit.
 
 Do not silently fall back from one base to another. If the requested base does not exist, fail.
 
@@ -172,8 +174,7 @@ Suggested git checks:
 
 ```bash
 git --git-dir <repo root>/.bare show-ref --verify --quiet refs/heads/<name>
-git --git-dir <repo root>/.bare show-ref --verify --quiet refs/heads/main
-git --git-dir <repo root>/.bare show-ref --verify --quiet refs/remotes/upstream/main
+git --git-dir <repo root>/.bare rev-parse --verify --quiet '<base>^{commit}'
 ```
 
 Suggested git creation:
@@ -182,10 +183,10 @@ Suggested git creation:
 git --git-dir <repo root>/.bare worktree add -b <name> <repo root>/<name> <base>
 ```
 
-For `upstream/main`, pass the user-facing ref directly as the start point:
+Pass the user-facing ref directly as the start point:
 
 ```bash
-git --git-dir <repo root>/.bare worktree add -b feat-login <repo root>/feat-login upstream/main
+git --git-dir <repo root>/.bare worktree add -b feat-login <repo root>/feat-login origin/main
 ```
 
 Initial state file:
@@ -465,21 +466,19 @@ Important errors:
 
 1. not inside a managed repo
 2. invalid feature name
-3. unsupported base
-4. missing requested base ref
-5. target worktree path already exists but is not managed
-6. feature branch already exists without matching worktree
-7. missing or malformed `.gm`
-8. selected remote does not exist
-9. dirty worktree
-10. fetch failure
-11. git command failure
+3. missing requested base ref
+4. target worktree path already exists but is not managed
+5. feature branch already exists without matching worktree
+6. missing or malformed `.gm`
+7. selected remote does not exist
+8. dirty worktree
+9. fetch failure
+10. git command failure
 
 Example messages:
 
 ```text
-unsupported base "origin/main"; expected "main" or "upstream/main"
-base "upstream/main" does not exist in github.com/acme/demo
+base "origin/missing" does not exist
 branch "feat-login" already exists without matching worktree
 /base/github.com/acme/demo/feat-login exists but is not a gm worktree
 current worktree is dirty; commit or stash changes before syncing
@@ -492,17 +491,16 @@ skip /base/github.com/acme/demo/feat-login: remote branch origin/feat-login stil
 Unit tests:
 
 1. `gm feat add` validates required args.
-2. unsupported bases return usage errors.
-3. feature state marshals to the expected YAML fields.
-4. managed repo root detection works from `main/` and nested directories.
-5. feature sync defaults remote to `origin`.
-6. feature sync appends remote names without duplicates.
+2. feature state marshals to the expected YAML fields.
+3. managed repo root detection works from `main/` and nested directories.
+4. feature sync defaults remote to `origin`.
+5. feature sync appends remote names without duplicates.
 
 Integration tests using local temporary repos:
 
 1. `feat add feat-login` creates branch, worktree, and `.gm`.
-2. `feat add feat-login upstream/main` starts from `upstream/main`.
-3. `feat add` rejects missing `upstream/main`.
+2. `feat add feat-login origin/main` starts from `origin/main`.
+3. `feat add` rejects a missing requested base.
 4. `feat add` rejects an existing branch without a matching worktree.
 5. repeating `feat add feat-login` returns the same path and preserves `.gm`.
 6. `feat sync` pushes `HEAD` to `origin/<feature>`, records `origin`, and marks `.gm` synced.
@@ -521,7 +519,6 @@ Initial implementation should not include:
 
 - automatic PR creation
 - feature branch delete after prune
-- arbitrary base branches
 - force push
 - remote branch deletion
 - interactive prune selection

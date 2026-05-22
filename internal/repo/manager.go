@@ -341,6 +341,11 @@ func (m *Manager) refExists(ctx context.Context, bareDir, ref string) bool {
 	return err == nil
 }
 
+func (m *Manager) commitishExists(ctx context.Context, bareDir, ref string) bool {
+	_, err := m.git.Run(ctx, m.baseDir, "--git-dir", bareDir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	return err == nil
+}
+
 func (m *Manager) isManagedWorktree(ctx context.Context, bareDir, targetPath string) (bool, error) {
 	out, err := m.git.Run(ctx, m.baseDir, "--git-dir", bareDir, "worktree", "list", "--porcelain")
 	if err != nil {

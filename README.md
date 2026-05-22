@@ -92,6 +92,13 @@ gm convert /path/to/repo
 gm convert /path/to/repo feature-x
 ```
 
+Create a feature worktree from the current managed repo:
+
+```bash
+gm feat add feat-login
+gm feat add feat-login origin/main
+```
+
 ## Managed Layout
 
 For a repo such as `https://github.com/liubog2008/gm`, the managed layout looks like:

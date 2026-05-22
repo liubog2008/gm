@@ -266,9 +266,6 @@ func newFeatAddCommand(manager **repo.Manager, stdout io.Writer) *cobra.Command 
 			if len(args) < 1 || len(args) > 2 {
 				return fmt.Errorf("%w: feat add requires <name> [base]", errUsage)
 			}
-			if len(args) == 2 && args[1] != repo.DefaultWorktreeName && args[1] != "upstream/"+repo.DefaultWorktreeName {
-				return fmt.Errorf("%w: unsupported base %q; expected %q or %q", errUsage, args[1], repo.DefaultWorktreeName, "upstream/"+repo.DefaultWorktreeName)
-			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
