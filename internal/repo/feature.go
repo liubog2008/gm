@@ -57,9 +57,6 @@ func (m *Manager) AddFeatureWorktree(ctx context.Context, opts FeatureAddOptions
 	if base == "" {
 		base = DefaultWorktreeName
 	}
-	if base != DefaultWorktreeName && base != "upstream/"+DefaultWorktreeName {
-		return "", fmt.Errorf("unsupported base %q; expected %q or %q", base, DefaultWorktreeName, "upstream/"+DefaultWorktreeName)
-	}
 
 	mctx, err := m.resolveManagedContext(ctx, opts.StartDir)
 	if err != nil {
@@ -95,8 +92,7 @@ func (m *Manager) AddFeatureWorktree(ctx context.Context, opts FeatureAddOptions
 		return "", fmt.Errorf("branch %q already exists without matching worktree", name)
 	}
 
-	baseRef := featureBaseRef(base)
-	if !m.refExists(ctx, mctx.bareDir, baseRef) {
+	if !m.commitishExists(ctx, mctx.bareDir, base) {
 		return "", fmt.Errorf("base %q does not exist", base)
 	}
 
@@ -270,13 +266,6 @@ func findManagedRepoRoot(start string) (string, string, error) {
 		}
 		dir = parent
 	}
-}
-
-func featureBaseRef(base string) string {
-	if base == DefaultWorktreeName {
-		return "refs/heads/" + DefaultWorktreeName
-	}
-	return "refs/remotes/" + base
 }
 
 func (m *Manager) managedWorktrees(ctx context.Context, root, bareDir string) ([]Worktree, error) {

@@ -197,15 +197,18 @@ pwd > "$GM_PWD"
 	return string(stdout), string(pwd)
 }
 
-func TestRunFeatAddRejectsUnsupportedBaseAsUsage(t *testing.T) {
+func TestRunFeatAddAllowsBaseArgument(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
 	err := Run(context.Background(), []string{"--base", t.TempDir(), "feat", "add", "feat-login", "origin/main"}, &stdout, &stderr)
-	if !errors.Is(err, errUsage) {
-		t.Fatalf("expected usage error, got %v", err)
+	if err == nil {
+		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), `unsupported base "origin/main"`) {
+	if errors.Is(err, errUsage) {
+		t.Fatalf("did not expect usage error, got %v", err)
+	}
+	if strings.Contains(err.Error(), `unsupported base`) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

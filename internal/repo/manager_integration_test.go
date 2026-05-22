@@ -35,6 +35,58 @@ func TestFeatureAddCreatesWorktreeAndState(t *testing.T) {
 	checkFile(t, filepath.Join(got, ".gm"), "status: local\nremotes: []\n")
 }
 
+func TestFeatureAddUsesRequestedBase(t *testing.T) {
+	ctx := context.Background()
+	env := setupManagedRepo(t, ctx)
+	mustGit(t, ctx, env.mainWorktree, "config", "user.email", "test@example.com")
+	mustGit(t, ctx, env.mainWorktree, "config", "user.name", "Test User")
+	mustGit(t, ctx, env.mainWorktree, "config", "commit.gpgsign", "false")
+	mustGit(t, ctx, env.mainWorktree, "checkout", "-b", "release")
+	if err := os.WriteFile(filepath.Join(env.mainWorktree, "release.txt"), []byte("release\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, ctx, env.mainWorktree, "add", "release.txt")
+	mustGit(t, ctx, env.mainWorktree, "commit", "-m", "release")
+	mustGit(t, ctx, env.mainWorktree, "push", "origin", "release")
+	mustGit(t, ctx, env.mainWorktree, "checkout", "main")
+	mustGit(t, ctx, env.root, "--git-dir", env.bare, "fetch", "origin", "+refs/heads/*:refs/remotes/origin/*")
+	manager := NewManager(env.base, gitx.CommandRunner{})
+
+	got, err := manager.AddFeatureWorktree(ctx, FeatureAddOptions{
+		Name:     "feat-login",
+		Base:     "origin/release",
+		StartDir: env.mainWorktree,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gotHead := strings.TrimSpace(gitOutput(t, ctx, got, "rev-parse", "HEAD"))
+	wantHead := strings.TrimSpace(gitOutput(t, ctx, env.mainWorktree, "rev-parse", "origin/release"))
+	if gotHead != wantHead {
+		t.Fatalf("feature base = %q, want %q", gotHead, wantHead)
+	}
+	checkFile(t, filepath.Join(got, "release.txt"), "release\n")
+}
+
+func TestFeatureAddRejectsMissingRequestedBase(t *testing.T) {
+	ctx := context.Background()
+	env := setupManagedRepo(t, ctx)
+	manager := NewManager(env.base, gitx.CommandRunner{})
+
+	_, err := manager.AddFeatureWorktree(ctx, FeatureAddOptions{
+		Name:     "feat-login",
+		Base:     "origin/missing",
+		StartDir: env.mainWorktree,
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), `base "origin/missing" does not exist`) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestFeatureSyncDefaultsOriginAndRecordsRemote(t *testing.T) {
 	ctx := context.Background()
 	env := setupManagedRepo(t, ctx)
