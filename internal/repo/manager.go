@@ -15,6 +15,7 @@ import (
 
 const DefaultWorktreeName = "main"
 const namedWorktreeBaseRef = "origin/main"
+const originFetchRefspec = "+refs/heads/*:refs/remotes/origin/*"
 
 type Worktree struct {
 	Name     string
@@ -102,6 +103,9 @@ func (m *Manager) ConvertRepo(ctx context.Context, sourcePath, worktreeName stri
 	if err := ensureGitPointer(loc.Root, bareDir); err != nil {
 		return "", err
 	}
+	if err := m.ensureManagedRepoConfig(ctx, loc.Root, bareDir); err != nil {
+		return "", err
+	}
 	if worktreeName == "" {
 		worktreeName = defaultConvertWorktreeName(currentBranch, defaultBranch)
 	}
@@ -150,6 +154,10 @@ func (m *Manager) EnsureRepo(ctx context.Context, rawURL, worktreeName string) (
 	}
 
 	if err := ensureGitPointer(loc.Root, bareDir); err != nil {
+		return "", err
+	}
+
+	if err := m.ensureManagedRepoConfig(ctx, loc.Root, bareDir); err != nil {
 		return "", err
 	}
 
@@ -329,11 +337,18 @@ func (m *Manager) addNamedWorktree(ctx context.Context, bareDir, targetPath, wor
 }
 
 func (m *Manager) fetchOrigin(ctx context.Context, dir, bareDir string) error {
-	if _, err := m.git.Run(ctx, dir, "--git-dir", bareDir, "fetch", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+	if _, err := m.git.Run(ctx, dir, "--git-dir", bareDir, "fetch", "--prune", "origin", originFetchRefspec); err != nil {
 		return err
 	}
 	_, _ = m.git.Run(ctx, dir, "--git-dir", bareDir, "remote", "set-head", "origin", "--auto")
 	return nil
+}
+
+func (m *Manager) ensureManagedRepoConfig(ctx context.Context, root, bareDir string) error {
+	if _, err := m.git.Run(ctx, root, "--git-dir", bareDir, "config", "--replace-all", "remote.origin.fetch", originFetchRefspec); err != nil {
+		return err
+	}
+	return ensureInfoExcludePattern(bareDir, ".gm")
 }
 
 func (m *Manager) refExists(ctx context.Context, bareDir, ref string) bool {
@@ -440,6 +455,29 @@ func ensureGitPointer(root, bareDir string) error {
 		return err
 	}
 	return os.WriteFile(gitFile, content, 0o644)
+}
+
+func ensureInfoExcludePattern(bareDir, pattern string) error {
+	excludeFile := filepath.Join(bareDir, "info", "exclude")
+	if err := os.MkdirAll(filepath.Dir(excludeFile), 0o755); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(excludeFile)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == pattern {
+			return nil
+		}
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
+	data = append(data, []byte(pattern+"\n")...)
+	return os.WriteFile(excludeFile, data, 0o644)
 }
 
 func validateWorktreeName(name string) error {
