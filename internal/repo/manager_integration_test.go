@@ -525,6 +525,65 @@ func TestEnsureRepoNamedWorktreeBasesOnFetchedOriginMain(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoConfiguresFetchAndIgnoresFeatureState(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	remote := filepath.Join(tmp, "remote.git")
+	source := filepath.Join(tmp, "source")
+	base := filepath.Join(tmp, "base")
+	remoteURL := "https://github.com/acme/demo.git"
+
+	mustGit(t, ctx, tmp, "init", "--bare", remote)
+	mustGit(t, ctx, tmp, "clone", remote, source)
+	mustGit(t, ctx, source, "config", "user.email", "test@example.com")
+	mustGit(t, ctx, source, "config", "user.name", "Test User")
+	mustGit(t, ctx, source, "config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(source, "README.md"), []byte("# demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, ctx, source, "add", "README.md")
+	mustGit(t, ctx, source, "commit", "-m", "initial")
+	mustGit(t, ctx, source, "branch", "-M", "main")
+	mustGit(t, ctx, source, "push", "-u", "origin", "main")
+	mustGit(t, ctx, remote, "symbolic-ref", "HEAD", "refs/heads/main")
+
+	manager := NewManager(base, rewriteURLRunner{
+		inner:     gitx.CommandRunner{},
+		targetURL: remoteURL,
+		localPath: remote,
+	})
+	mainPath, err := manager.EnsureRepo(ctx, remoteURL, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.EnsureRepo(ctx, remoteURL, "main"); err != nil {
+		t.Fatal(err)
+	}
+
+	root := filepath.Join(base, "github.com", "acme", "demo")
+	bare := filepath.Join(root, ".bare")
+	gotFetch := strings.TrimSpace(gitOutput(t, ctx, root, "--git-dir", bare, "config", "--get-all", "remote.origin.fetch"))
+	if gotFetch != originFetchRefspec {
+		t.Fatalf("remote.origin.fetch = %q, want %q", gotFetch, originFetchRefspec)
+	}
+
+	excludeData, err := os.ReadFile(filepath.Join(bare, "info", "exclude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countLines(string(excludeData), ".gm") != 1 {
+		t.Fatalf(".gm exclude count = %d, want 1\n%s", countLines(string(excludeData), ".gm"), excludeData)
+	}
+
+	if err := os.WriteFile(filepath.Join(mainPath, ".gm"), []byte("status: local\nremotes: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status := strings.TrimSpace(gitOutput(t, ctx, mainPath, "status", "--porcelain"))
+	if status != "" {
+		t.Fatalf("status = %q, want clean", status)
+	}
+}
+
 func TestListIncludesLegacyRepoAndSkipsNestedRepos(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
@@ -641,6 +700,16 @@ func checkFile(t *testing.T, path, want string) {
 	if string(data) != want {
 		t.Fatalf("file %s = %q, want %q", path, data, want)
 	}
+}
+
+func countLines(data, want string) int {
+	count := 0
+	for _, line := range strings.Split(data, "\n") {
+		if strings.TrimSpace(line) == want {
+			count++
+		}
+	}
+	return count
 }
 
 func refExistsInGit(t *testing.T, ctx context.Context, dir, ref string) bool {
